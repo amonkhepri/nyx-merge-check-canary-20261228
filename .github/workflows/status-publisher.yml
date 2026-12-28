@@ -1,0 +1,48 @@
+name: Synthetic merge status publisher
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Synthetic PR number (0 for direct base advance)
+        required: true
+      sha:
+        description: Exact tested commit SHA
+        required: true
+      base:
+        description: Exact expected first parent
+        required: true
+      head:
+        description: Exact expected PR head
+        required: true
+permissions:
+  statuses: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate synthetic ref and publish status
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "amonkhepri/nyx-merge-check-canary-20261228" ]]
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$PR" =~ ^[0-9]+$ ]]
+          for value in "$SHA" "$BASE" "$HEAD"; do [[ "$value" =~ ^[0-9a-f]{40}$ ]]; done
+          git init -q "$RUNNER_TEMP/canary"
+          cd "$RUNNER_TEMP/canary"
+          if [[ "$PR" == 0 ]]; then
+            git fetch --no-tags https://github.com/amonkhepri/nyx-merge-check-canary-20261228.git refs/heads/base-advance
+            [[ "$(git rev-parse FETCH_HEAD)" == "$SHA" && "$SHA" == "$HEAD" ]]
+            [[ "$(git show -s --format=%P "$SHA")" == "$BASE" ]]
+          else
+            git fetch --no-tags https://github.com/amonkhepri/nyx-merge-check-canary-20261228.git "refs/pull/$PR/merge"
+            [[ "$(git rev-parse FETCH_HEAD)" == "$SHA" ]]
+            [[ "$(git show -s --format=%P "$SHA")" == "$BASE $HEAD" ]]
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=nyx-exact-synthetic-status -f state=success -f description="Synthetic exact commit only" --jq id
